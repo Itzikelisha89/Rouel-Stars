@@ -5,6 +5,8 @@
 #   answers.json = { "pcName": "...", "token": "...", "kidAccounts": ["noa","ben"],
 #                    "parentName": "Parent", "parentPassword": "...",      (optional: creates/updates an admin account)
 #                    "demoteAdmins": ["dad"],                               (optional: remove admin rights)
+#                    "dailyNet": "19:00",                                   (optional: block the internet every day at this time)
+#                    "demoteKids": false,                                   (optional: true = remove the kids' admin rights)
 #                    "chatIds": ["123"] }                                   (optional: default = whoever messaged the bot)
 #   The answers file is deleted after reading (it holds the token and password).
 #   Output goes to install-result.txt next to the answers file; it ends with INSTALL OK or INSTALL FAILED.
@@ -150,9 +152,10 @@ if ($AnswersFile) {
     }
 
     $admins = Get-AdminNames
-    $toDemote = @(@($kids | Where-Object { $admins -contains $_ }) + @($ans.demoteAdmins | Where-Object { $_ }) | Select-Object -Unique)
+    $kidDemote = if ($ans.demoteKids -eq $true) { @($kids | Where-Object { $admins -contains $_ }) } else { @() }
+    $toDemote = @(@($kidDemote) + @($ans.demoteAdmins | Where-Object { $_ }) | Select-Object -Unique)
     $remaining = @(Get-LocalUser | Where-Object {
-        $_.Enabled -and ($admins -contains $_.Name) -and ($toDemote -notcontains $_.Name) -and ($kids -notcontains $_.Name) })
+        $_.Enabled -and ($admins -contains $_.Name) -and ($toDemote -notcontains $_.Name) })
     if ($remaining.Count -eq 0) {
         throw 'No administrator account would be left. Add parentName/parentPassword to create one.'
     }
@@ -160,6 +163,7 @@ if ($AnswersFile) {
     Say "Administrator accounts left: $(($remaining | ForEach-Object Name) -join ', ')"
 
     $config = [ordered]@{ pcName = $pcName; token = $token; chatIds = @($chatIds); kidAccounts = @($kids) }
+    $dailyNet = if ($ans.dailyNet) { [string]$ans.dailyNet } else { '' }
     $state = [ordered]@{ locked = $false; netBlocked = $false; graceUntil = 0; lockAt = 0; warned = $false; offset = $lastUpdate + 1 }
 }
 elseif (-not $keepConfig) {
@@ -236,8 +240,7 @@ elseif (-not $keepConfig) {
     # -------------------------------------------------------------- 5. administrator safety
     Say ''
     Say '5) Important: the lock DISABLES the kids'' accounts, so their password will not help them.' Cyan
-    Say '   But the kids must NOT have administrator rights, and must NOT know the password of any' Cyan
-    Say '   administrator account - otherwise they could remove this program.' Cyan
+    Say '   Note: anyone with administrator rights could remove this program. You decide below.' Cyan
     $otherAdmins = @($users | Where-Object { $_.Enabled -and ($admins -contains $_.Name) -and ($kids -notcontains $_.Name) })
     $needParent = $otherAdmins.Count -eq 0
     if ($needParent) {
@@ -277,8 +280,13 @@ elseif (-not $keepConfig) {
         }
     }
 
-    # demote kids (and accounts the kids know the password of)
-    $toDemote = @($kids | Where-Object { $admins -contains $_ }) + @($demote)
+    # demote kids only if the parent wants it (default: keep their rights)
+    $kidAdmins = @($kids | Where-Object { $admins -contains $_ })
+    $kidDemote = @()
+    if ($kidAdmins.Count -gt 0 -and (Ask-YesNo "   Remove administrator rights from the kids' accounts ($($kidAdmins -join ', '))? Safer, but Windows will then ask for the parent password to install programs." $false)) {
+        $kidDemote = $kidAdmins
+    }
+    $toDemote = @($kidDemote) + @($demote)
     foreach ($name in ($toDemote | Select-Object -Unique)) {
         try { Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name } catch {}
         try { Remove-LocalGroupMember -SID 'S-1-5-32-544' -Member $name }
@@ -297,6 +305,21 @@ elseif (-not $keepConfig) {
         kidAccounts = @($kids)
     }
     $state = [ordered]@{ locked = $false; netBlocked = $false; graceUntil = 0; lockAt = 0; warned = $false; offset = $lastUpdate + 1 }
+    Say ''
+    $dailyNet = (Read-Host '6) Block the internet automatically every day at (HH:MM, Enter = 19:00, "none" = no)').Trim()
+    if ($dailyNet -eq '') { $dailyNet = '19:00' }
+    if ($dailyNet -eq 'none') { $dailyNet = '' }
+}
+
+# daily internet block (the agent reads dailyNet / dailyDone from state.json)
+if (-not $keepConfig -and $dailyNet) {
+    $m = [regex]::Match($dailyNet, '^(\d{1,2}):(\d{2})$')
+    if (-not $m.Success -or [int]$m.Groups[1].Value -gt 23 -or [int]$m.Groups[2].Value -gt 59) { throw "Bad daily time '$dailyNet' (use HH:MM)." }
+    $hh = [int]$m.Groups[1].Value; $mm = [int]$m.Groups[2].Value
+    $state['dailyNet'] = '{0:00}:{1:00}' -f $hh, $mm
+    # if today's time already passed, start tomorrow (don't cut the internet during the install)
+    $state['dailyDone'] = if ((Get-Date) -ge (Get-Date).Date.AddHours($hh).AddMinutes($mm)) { (Get-Date).ToString('yyyy-MM-dd') } else { '' }
+    Say "Daily internet block: every day at $($state['dailyNet'])" Green
 }
 
 # ------------------------------------------------------------------ install files

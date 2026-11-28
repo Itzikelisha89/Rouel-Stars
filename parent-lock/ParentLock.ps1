@@ -90,7 +90,7 @@ $AllowedChats = @($Config.chatIds | ForEach-Object { [string]$_ })
 function Get-Now { [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
 
 function Load-State {
-    $s = @{ locked = $false; netBlocked = $false; graceUntil = 0; lockAt = 0; warned = $false; offset = 0 }
+    $s = @{ locked = $false; netBlocked = $false; graceUntil = 0; lockAt = 0; warned = $false; offset = 0; dailyNet = ''; dailyDone = '' }
     if (Test-Path $StatePath) {
         try {
             $j = Get-Content -Path $StatePath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -106,6 +106,8 @@ function Save-State {
     catch { Write-Log "Save-State failed: $_" }
 }
 $script:State = Load-State
+$UpdateUrl = if ($Config.updateUrl) { [string]$Config.updateUrl } else {
+    'https://raw.githubusercontent.com/itzikelisha89/rouel-stars/claude/busy-thompson-7woyu5/parent-lock/ParentLock.ps1' }
 
 # ---------------------------------------------------------------- Telegram
 function Invoke-Tg([string]$method, $params) {
@@ -258,6 +260,7 @@ function Get-StatusText {
             elseif ($State.lockAt -gt 0) { "⏱ פתוח, נשארו $(Format-Minutes ($State.lockAt - $now))" }
             else { '🔓 פתוח (ללא הגבלה)' }
     $net = if ($State.netBlocked) { '🚫 חסום' } else { '🌐 פתוח' }
+    $daily = if ($State.dailyNet) { "כל יום ב-$($State.dailyNet)" } else { 'כבויה' }
     $sessions = @([PlWts]::GetSessions())
     $who = if ($sessions.Count -gt 0) {
         ($sessions | ForEach-Object {
@@ -265,7 +268,7 @@ function Get-StatusText {
             "$($_.User) ($st)"
         }) -join ', '
     } else { 'אף אחד' }
-    "📊 $PcName`nמצב: $line`nאינטרנט: $net`nמחוברים: $who"
+    "📊 $PcName`nמצב: $line`nאינטרנט: $net`nחסימה יומית: $daily`nמחוברים: $who"
 }
 
 $HelpText = @"
@@ -284,6 +287,9 @@ $HelpText = @"
 /time 45 פותח ל-45 דקות
 /add 10 מוסיף 10 דקות
 /msg טקסט מקפיץ הודעה על המסך של הילדים
+/daily 19:00 חוסם אינטרנט אוטומטית כל יום בשעה הזו (/daily off מכבה)
+/admin on או /admin off נותן או מוריד הרשאות מנהל לחשבון הילדים
+/update מעדכן את התוכנה לגרסה האחרונה
 "@
 
 function Handle-Message($msg) {
@@ -337,6 +343,52 @@ function Handle-Message($msg) {
             catch { Write-Log "neton failed: $_"; Send-To $chatId "שגיאה: $_" }
         }
         '/status'  { Send-To $chatId (Get-StatusText) }
+        '/daily' {
+            if ($arg -match '^(off|כבה|0)$') {
+                $State.dailyNet = ''; Save-State
+                Notify-All "⏰ החסימה היומית ב-$PcName כובתה."; break
+            }
+            $m = [regex]::Match($arg, '^(\d{1,2})(?::(\d{2}))?$')
+            if (-not $m.Success -or [int]$m.Groups[1].Value -gt 23 -or ($m.Groups[2].Success -and [int]$m.Groups[2].Value -gt 59)) {
+                Send-To $chatId 'כתוב שעה, למשל: /daily 19:00 (או /daily off)'; break
+            }
+            $hh = [int]$m.Groups[1].Value; $mm = if ($m.Groups[2].Success) { [int]$m.Groups[2].Value } else { 0 }
+            $State.dailyNet = '{0:00}:{1:00}' -f $hh, $mm
+            # if today's time has already passed, start from tomorrow (don't cut the internet right now)
+            $State.dailyDone = if ((Get-Date) -ge (Get-Date).Date.AddHours($hh).AddMinutes($mm)) { (Get-Date).ToString('yyyy-MM-dd') } else { '' }
+            Save-State
+            Notify-All "⏰ מעכשיו האינטרנט ב-$PcName ייחסם כל יום ב-$($State.dailyNet). להחזרה: 🌐 החזר אינטרנט."
+        }
+        '/admin' {
+            if ($arg -notmatch '^(on|off)$') { Send-To $chatId 'כתוב /admin on או /admin off'; break }
+            foreach ($u in $Kids) {
+                try {
+                    if ($arg -eq 'on') { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $u }
+                    else { Remove-LocalGroupMember -SID 'S-1-5-32-544' -Member $u }
+                } catch { Write-Log "admin $arg $u : $_" }
+            }
+            $txt = if ($arg -eq 'on') { 'קיבלו הרשאות מנהל' } else { 'כבר לא מנהלים' }
+            Notify-All "🛡 $($Kids -join ', ') $txt ב-$PcName. השינוי נכנס לתוקף בכניסה הבאה לחשבון."
+        }
+        '/update' {
+            try {
+                $wc = New-Object System.Net.WebClient
+                try { $bytes = $wc.DownloadData($UpdateUrl) } finally { $wc.Dispose() }
+                $tmp = Join-Path $Base 'ParentLock.new.ps1'
+                [IO.File]::WriteAllBytes($tmp, $bytes)
+                $errs = $null
+                [void][System.Management.Automation.Language.Parser]::ParseFile($tmp, [ref]$null, [ref]$errs)
+                if ($errs -and $errs.Count -gt 0) { Remove-Item $tmp -Force; throw "הקובץ שהורד פגום: $($errs[0].Message)" }
+                Move-Item $tmp (Join-Path $Base 'ParentLock.ps1') -Force
+                Write-Log 'updated, restarting'
+                Notify-All "⬆️ $PcName עודכן ומופעל מחדש (תוך כדקה)."
+                $script:Mutex.ReleaseMutex()
+                exit 1   # non-zero exit: the scheduled task restarts the new version within a minute
+            } catch {
+                $hint = if ($State.netBlocked) { ' (האינטרנט חסום – החזר אינטרנט ונסה שוב)' } else { '' }
+                Send-To $chatId "העדכון נכשל: $_$hint"
+            }
+        }
         '/msg' {
             if (-not $arg) { Send-To $chatId 'כתוב: /msg ואחריו את ההודעה'; break }
             Send-KidsPopup $arg 120
@@ -362,6 +414,22 @@ function Enforce-Lock {
     }
     if ($State.netBlocked -and -not (Test-NetBlockRules)) {
         try { Add-NetBlock } catch { Write-Log "re-add net block failed: $_" }
+    }
+}
+
+function Check-Daily {
+    if (-not $State.dailyNet) { return }
+    $today = (Get-Date).ToString('yyyy-MM-dd')
+    if ($State.dailyDone -eq $today) { return }
+    $p = $State.dailyNet.Split(':')
+    if ((Get-Date) -lt (Get-Date).Date.AddHours([int]$p[0]).AddMinutes([int]$p[1])) { return }
+    $State.dailyDone = $today
+    $already = $State.netBlocked
+    $State.netBlocked = $true; Save-State
+    try { Add-NetBlock } catch { Write-Log "daily net block failed: $_" }
+    if (-not $already) {
+        Send-KidsPopup 'השעה מאוחרת – האינטרנט נחסם עד מחר. 🌙' 60
+        Notify-All "🌙 $($State.dailyNet) – האינטרנט ב-$PcName נחסם אוטומטית. להחזרה: 🌐 החזר אינטרנט."
     }
 }
 
@@ -412,5 +480,5 @@ while ($true) {
         Write-Log "telegram poll failed: $_"
         Start-Sleep -Seconds 10
     }
-    try { Check-Timer; Enforce-Lock; Watch-Logons } catch { Write-Log "enforce failed: $_" }
+    try { Check-Timer; Check-Daily; Enforce-Lock; Watch-Logons } catch { Write-Log "enforce failed: $_" }
 }
