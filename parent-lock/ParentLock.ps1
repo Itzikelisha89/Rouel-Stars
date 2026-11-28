@@ -90,7 +90,7 @@ $AllowedChats = @($Config.chatIds | ForEach-Object { [string]$_ })
 function Get-Now { [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
 
 function Load-State {
-    $s = @{ locked = $false; netBlocked = $false; graceUntil = 0; lockAt = 0; warned = $false; offset = 0; dailyNet = ''; dailyDone = '' }
+    $s = @{ locked = $false; netBlocked = $false; graceUntil = 0; lockAt = 0; warned = $false; offset = 0; dailyNet = ''; dailyDone = ''; version = '' }
     if (Test-Path $StatePath) {
         try {
             $j = Get-Content -Path $StatePath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -133,6 +133,12 @@ $BTN_NET_OFF  = '🚫 חסום אינטרנט'
 $BTN_NET_ON   = '🌐 החזר אינטרנט'
 $BTN_LOCKNOW  = '⚡ נעל מיד'
 $BTN_HELP     = '❓ עזרה'
+$BTN_DAILY_ON = '🌙 חסימה ב-19:00'
+$BTN_DAILY_OFF= '☀️ בטל חסימה יומית'
+$BTN_UPDATE   = '⬆️ עדכן תוכנה'
+$BTN_ADMIN_ON = '🛡 תן הרשאות מנהל'
+$BTN_ADMIN_OFF= '🚷 הורד הרשאות מנהל'
+$AgentVersion = '2026-11-28'
 
 # keys are stored without emoji variation selectors (U+FE0F), which phones sometimes add
 function Get-ButtonKey([string]$t) { ($t -replace '\uFE0F', '').Trim() }
@@ -140,17 +146,19 @@ $ButtonCommands = @{}
 foreach ($pair in @(
     @($BTN_LOCK, '/lock'), @($BTN_UNLOCK, '/unlock'), @($BTN_30, '/time 30'), @($BTN_60, '/time 60'),
     @($BTN_ADD15, '/add 15'), @($BTN_STATUS, '/status'), @($BTN_NET_OFF, '/netoff'), @($BTN_NET_ON, '/neton'),
-    @($BTN_LOCKNOW, '/locknow'), @($BTN_HELP, '/help'))) {
+    @($BTN_LOCKNOW, '/locknow'), @($BTN_HELP, '/help'), @($BTN_DAILY_ON, '/daily 19:00'), @($BTN_DAILY_OFF, '/daily off'),
+    @($BTN_UPDATE, '/update'), @($BTN_ADMIN_ON, '/admin on'), @($BTN_ADMIN_OFF, '/admin off'))) {
     $ButtonCommands[(Get-ButtonKey $pair[0])] = $pair[1]
 }
-# every row has exactly 2 buttons (keeps ConvertTo-Json from flattening rows)
+# every row has several buttons (a 1-button row would be flattened by ConvertTo-Json)
 $Keyboard = @{
     keyboard = @(
-        @($BTN_LOCK, $BTN_UNLOCK),
-        @($BTN_30, $BTN_60),
-        @($BTN_ADD15, $BTN_STATUS),
-        @($BTN_NET_OFF, $BTN_NET_ON),
-        @($BTN_LOCKNOW, $BTN_HELP)
+        @($BTN_LOCK, $BTN_UNLOCK, $BTN_LOCKNOW),
+        @($BTN_30, $BTN_60, $BTN_ADD15),
+        @($BTN_NET_OFF, $BTN_NET_ON, $BTN_STATUS),
+        @($BTN_DAILY_ON, $BTN_DAILY_OFF),
+        @($BTN_ADMIN_ON, $BTN_ADMIN_OFF),
+        @($BTN_UPDATE, $BTN_HELP)
     )
     resize_keyboard = $true
     is_persistent   = $true
@@ -282,6 +290,10 @@ $HelpText = @"
 🚫 חסום אינטרנט: רק האינטרנט נחסם, המחשב ממשיך לעבוד
 🌐 החזר אינטרנט: מחזיר את האינטרנט
 📊 מצב: מי מחובר ומה המצב
+🌙 חסימה ב-19:00: האינטרנט נחסם אוטומטית כל יום ב-19:00
+☀️ בטל חסימה יומית: מכבה את החסימה האוטומטית
+🛡 תן / 🚷 הורד הרשאות מנהל: לחשבון הילדים (בתוקף מהכניסה הבאה)
+⬆️ עדכן תוכנה: מוריד את הגרסה האחרונה ומפעיל מחדש
 
 פקודות טקסט:
 /time 45 פותח ל-45 דקות
@@ -463,6 +475,32 @@ Write-Log "agent started (pc=$PcName, kids=$($Kids -join ','))"
 try { Enforce-Lock; Check-Timer } catch { Write-Log "startup enforce failed: $_" }
 foreach ($s in Get-KidSessions) { $KnownKidSessions["$($s.Id):$($s.User)"] = $true }
 Notify-All "💻 $PcName נדלק.`n$(Get-StatusText)"
+
+# the "/" menu in Telegram
+try {
+    [void](Invoke-Tg 'setMyCommands' @{ commands = @(
+        @{ command = 'status'; description = 'מצב המחשב' },
+        @{ command = 'lock'; description = 'נעל' },
+        @{ command = 'unlock'; description = 'פתח' },
+        @{ command = 'daily'; description = 'חסימה יומית: /daily 19:00 או /daily off' },
+        @{ command = 'msg'; description = 'הודעה על המסך: /msg טקסט' },
+        @{ command = 'update'; description = 'עדכן תוכנה' },
+        @{ command = 'help'; description = 'עזרה' }) })
+} catch { Write-Log "setMyCommands failed: $_" }
+
+# one-time "what's new" after an update
+if ($State.version -ne $AgentVersion) {
+    $State.version = $AgentVersion; Save-State
+    Notify-All @"
+🆕 חדש בבוט של $PcName (הכפתורים למטה עודכנו):
+
+🌙 חסימה ב-19:00: כל יום ב-19:00 האינטרנט נחסם לבד, עד שתלחץ 🌐 החזר אינטרנט
+☀️ בטל חסימה יומית: מכבה את החסימה האוטומטית (שעה אחרת: /daily 20:30)
+🛡 תן הרשאות מנהל / 🚷 הורד הרשאות מנהל: שולט מהטלפון אם חשבון הילדים מנהל
+⬆️ עדכן תוכנה: עדכונים עתידיים מגיעים בלחיצה, בלי לגעת במחשב
+📊 מצב: מראה עכשיו גם את שעת החסימה היומית
+"@
+}
 
 while ($true) {
     try {
