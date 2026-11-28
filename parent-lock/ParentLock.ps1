@@ -90,7 +90,7 @@ $AllowedChats = @($Config.chatIds | ForEach-Object { [string]$_ })
 function Get-Now { [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
 
 function Load-State {
-    $s = @{ locked = $false; netBlocked = $false; graceUntil = 0; lockAt = 0; warned = $false; offset = 0; dailyNet = ''; dailyDone = ''; version = '' }
+    $s = @{ locked = $false; netBlocked = $false; graceUntil = 0; lockAt = 0; warned = $false; offset = 0; dailyNet = ''; dailyDone = ''; version = ''; target = ''; pcName = '' }
     if (Test-Path $StatePath) {
         try {
             $j = Get-Content -Path $StatePath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -106,6 +106,8 @@ function Save-State {
     catch { Write-Log "Save-State failed: $_" }
 }
 $script:State = Load-State
+# a name set from Telegram (/name) overrides the one from the installer
+if ($State.pcName) { $PcName = [string]$State.pcName }
 $UpdateUrl = if ($Config.updateUrl) { [string]$Config.updateUrl } else {
     'https://raw.githubusercontent.com/itzikelisha89/rouel-stars/claude/busy-thompson-7woyu5/parent-lock/ParentLock.ps1' }
 
@@ -138,7 +140,9 @@ $BTN_DAILY_OFF= '☀️ בטל חסימה יומית'
 $BTN_UPDATE   = '⬆️ עדכן תוכנה'
 $BTN_ADMIN_ON = '🛡 תן הרשאות מנהל'
 $BTN_ADMIN_OFF= '🚷 הורד הרשאות מנהל'
-$AgentVersion = '2026-11-28'
+$BTN_PICK     = '🎯 בחר מחשב'
+$BTN_ALL      = '👥 כל המחשבים'
+$AgentVersion = '2026-11-28-multi'
 
 # keys are stored without emoji variation selectors (U+FE0F), which phones sometimes add
 function Get-ButtonKey([string]$t) { ($t -replace '\uFE0F', '').Trim() }
@@ -147,12 +151,14 @@ foreach ($pair in @(
     @($BTN_LOCK, '/lock'), @($BTN_UNLOCK, '/unlock'), @($BTN_30, '/time 30'), @($BTN_60, '/time 60'),
     @($BTN_ADD15, '/add 15'), @($BTN_STATUS, '/status'), @($BTN_NET_OFF, '/netoff'), @($BTN_NET_ON, '/neton'),
     @($BTN_LOCKNOW, '/locknow'), @($BTN_HELP, '/help'), @($BTN_DAILY_ON, '/daily 19:00'), @($BTN_DAILY_OFF, '/daily off'),
-    @($BTN_UPDATE, '/update'), @($BTN_ADMIN_ON, '/admin on'), @($BTN_ADMIN_OFF, '/admin off'))) {
+    @($BTN_UPDATE, '/update'), @($BTN_ADMIN_ON, '/admin on'), @($BTN_ADMIN_OFF, '/admin off'),
+    @($BTN_PICK, '/pick'), @($BTN_ALL, '/all'))) {
     $ButtonCommands[(Get-ButtonKey $pair[0])] = $pair[1]
 }
 # every row has several buttons (a 1-button row would be flattened by ConvertTo-Json)
 $Keyboard = @{
     keyboard = @(
+        @($BTN_PICK, $BTN_ALL),
         @($BTN_LOCK, $BTN_UNLOCK, $BTN_LOCKNOW),
         @($BTN_30, $BTN_60, $BTN_ADD15),
         @($BTN_NET_OFF, $BTN_NET_ON, $BTN_STATUS),
@@ -165,10 +171,21 @@ $Keyboard = @{
 }
 
 function Send-To([string]$chatId, [string]$text) {
+    # several computers can share one bot: every reply says which computer it came from
+    if (-not $text.Contains($PcName)) { $text = "💻 $PcName`n$text" }
     try { [void](Invoke-Tg 'sendMessage' @{ chat_id = $chatId; text = $text; reply_markup = $Keyboard }) }
     catch { Write-Log "sendMessage to $chatId failed: $_" }
 }
 function Notify-All([string]$text) { foreach ($c in $AllowedChats) { Send-To $c $text } }
+# "choose this computer" button under a message (inline keyboard -> callback_query "pc:<name>")
+function Send-PickButton([string]$chatId) {
+    $mark = if ($State.target -eq $PcName) { ' ✅ (נבחר עכשיו)' } elseif (-not $State.target) { ' (כל המחשבים נבחרו)' } else { '' }
+    $markup = @{ inline_keyboard = @(, @(@{ text = "🎯 בחר את $PcName"; callback_data = "pc:$PcName" })) }
+    try { [void](Invoke-Tg 'sendMessage' @{ chat_id = $chatId; text = "💻 $PcName מחובר$mark"; reply_markup = $markup }) }
+    catch { Write-Log "pick button to $chatId failed: $_" }
+}
+# true when commands should run on this computer (no computer chosen = all of them)
+function Test-IsTarget { (-not $State.target) -or ($State.target -eq $PcName) }
 
 # ---------------------------------------------------------------- kids' accounts & sessions
 function Set-KidsEnabled([bool]$enabled) {
@@ -279,8 +296,14 @@ function Get-StatusText {
     "📊 $PcName`nמצב: $line`nאינטרנט: $net`nחסימה יומית: $daily`nמחוברים: $who"
 }
 
-$HelpText = @"
+function Get-HelpText {
+$t = if ($State.target) { "הפקודות הולכות עכשיו רק ל: $($State.target)" } else { 'הפקודות הולכות עכשיו לכל המחשבים' }
+@"
 שליטה במחשב $PcName
+$t
+
+🎯 בחר מחשב: כל מחשב שולח כפתור, לוחצים על המחשב שרוצים לשלוט בו
+👥 כל המחשבים: הפקודות הבאות יבוצעו בכל המחשבים
 
 🔒 נעל: מנתק את הילדים אחרי דקה, חוסם את החשבונות ואת האינטרנט
 ⚡ נעל מיד: אותו דבר, בלי דקת אזהרה
@@ -302,7 +325,10 @@ $HelpText = @"
 /daily 19:00 חוסם אינטרנט אוטומטית כל יום בשעה הזו (/daily off מכבה)
 /admin on או /admin off נותן או מוריד הרשאות מנהל לחשבון הילדים
 /update מעדכן את התוכנה לגרסה האחרונה
+/pc שם בוחר מחשב לפי השם
+/name שם חדש משנה את השם של המחשב שנבחר
 "@
+}
 
 function Handle-Message($msg) {
     $chatId = [string]$msg.chat.id
@@ -311,16 +337,48 @@ function Handle-Message($msg) {
     if (-not $text) { return }
     $key = Get-ButtonKey $text
     if ($ButtonCommands.ContainsKey($key)) { $text = $ButtonCommands[$key] }
-    if (-not $text.StartsWith('/')) { Send-To $chatId $HelpText; return }
+    if (-not $text.StartsWith('/')) { if (Test-IsTarget) { Send-To $chatId (Get-HelpText) }; return }
 
     $parts = $text -split '\s+', 2
     $cmd = ($parts[0] -replace '@.*$', '').ToLower()
     $arg = if ($parts.Count -gt 1) { $parts[1].Trim() } else { '' }
-    Write-Log "command from ${chatId}: $cmd $arg"
+    Write-Log "command from ${chatId}: $cmd $arg (target='$($State.target)')"
+
+    # ---- choosing a computer: every computer sees these messages and updates its own copy of the choice
+    switch ($cmd) {
+        '/pick' { Send-PickButton $chatId; return }
+        '/all' {
+            $State.target = ''; Save-State
+            Send-To $chatId "👥 $PcName מקבל את הפקודות (כל המחשבים נבחרו)."
+            return
+        }
+        '/pc' {
+            if (-not $arg) { Send-PickButton $chatId; return }
+            $State.target = $arg; Save-State
+            if ($arg -eq $PcName) { Send-To $chatId "🎯 נבחר: $PcName. הפקודות הבאות יבוצעו רק בו." }
+            return
+        }
+        '/name' {
+            if (-not $arg) { if (Test-IsTarget) { Send-To $chatId 'כתוב: /name ואחריו את השם החדש' }; return }
+            if (-not $State.target) {
+                Send-To $chatId 'קודם בחר מחשב אחד (🎯 בחר מחשב), ואז שלח /name עם השם החדש.'; return
+            }
+            $old = $State.target
+            $State.target = $arg
+            if ($old -eq $PcName) {
+                $State.pcName = $arg; Save-State
+                $script:PcName = $arg
+                Notify-All "✏️ השם שונה: $old ← $arg"
+            } else { Save-State }
+            return
+        }
+    }
+    # ---- every other command runs only on the chosen computer (or on all of them)
+    if (-not (Test-IsTarget)) { return }
 
     switch ($cmd) {
-        '/start'   { Send-To $chatId $HelpText }
-        '/help'    { Send-To $chatId $HelpText }
+        '/start'   { Send-To $chatId (Get-HelpText) }
+        '/help'    { Send-To $chatId (Get-HelpText) }
         '/lock'    { Do-Lock 60 '' }
         '/locknow' { Do-Lock 0 '' }
         '/unlock'  { Do-Unlock 0 }
@@ -407,7 +465,24 @@ function Handle-Message($msg) {
             $n = (Get-KidSessions).Count
             Send-To $chatId $(if ($n -gt 0) { '✉️ ההודעה הוצגה על המסך.' } else { 'אף ילד לא מחובר כרגע.' })
         }
-        default { Send-To $chatId $HelpText }
+        default { Send-To $chatId (Get-HelpText) }
+    }
+}
+
+function Handle-Callback($cq) {
+    $chatId = [string]$cq.message.chat.id
+    if ($AllowedChats -notcontains [string]$cq.from.id -and $AllowedChats -notcontains $chatId) {
+        Write-Log "ignored button from $($cq.from.id)"; return
+    }
+    $data = [string]$cq.data
+    if (-not $data.StartsWith('pc:')) { return }
+    $name = $data.Substring(3)
+    $State.target = $name; Save-State
+    Write-Log "target -> '$name'"
+    if ($name -eq $PcName) {
+        # only the chosen computer answers (the other one would get "query is too old" anyway)
+        try { [void](Invoke-Tg 'answerCallbackQuery' @{ callback_query_id = [string]$cq.id; text = "נבחר: $PcName" }) } catch {}
+        Send-To $chatId "🎯 נבחר: $PcName. הפקודות הבאות יבוצעו רק בו.`n(👥 כל המחשבים מחזיר לשניהם)"
     }
 }
 
@@ -479,6 +554,8 @@ Notify-All "💻 $PcName נדלק.`n$(Get-StatusText)"
 # the "/" menu in Telegram
 try {
     [void](Invoke-Tg 'setMyCommands' @{ commands = @(
+        @{ command = 'pick'; description = 'בחר מחשב' },
+        @{ command = 'all'; description = 'כל המחשבים' },
         @{ command = 'status'; description = 'מצב המחשב' },
         @{ command = 'lock'; description = 'נעל' },
         @{ command = 'unlock'; description = 'פתח' },
@@ -494,6 +571,9 @@ if ($State.version -ne $AgentVersion) {
     Notify-All @"
 🆕 חדש בבוט של $PcName (הכפתורים למטה עודכנו):
 
+🎯 בחר מחשב: אפשר לחבר כמה מחשבים לאותו בוט. כל מחשב שולח כפתור, ולוחצים על המחשב שרוצים
+👥 כל המחשבים: הפקודות הבאות יבוצעו בכל המחשבים
+✏️ /name שם חדש: משנה את השם של המחשב שנבחר
 🌙 חסימה ב-19:00: כל יום ב-19:00 האינטרנט נחסם לבד, עד שתלחץ 🌐 החזר אינטרנט
 ☀️ בטל חסימה יומית: מכבה את החסימה האוטומטית (שעה אחרת: /daily 20:30)
 🛡 תן הרשאות מנהל / 🚷 הורד הרשאות מנהל: שולט מהטלפון אם חשבון הילדים מנהל
@@ -502,21 +582,53 @@ if ($State.version -ne $AgentVersion) {
 "@
 }
 
+# Several computers can share ONE bot. Telegram deletes an update for everybody as soon as one
+# reader confirms it (getUpdates with a higher offset), so each computer:
+#   * polls briefly (timeout 0) every 2 seconds - parallel long polls would cancel each other (409),
+#   * remembers locally which updates it already handled (State.offset = next id to handle),
+#   * confirms an update only after it has been visible for 3 minutes, so the others see it too.
+$script:SeenAt = @{}
+function Get-AckOffset {
+    $now = Get-Now
+    $ack = 0
+    foreach ($id in @($SeenAt.Keys | Sort-Object)) {
+        if (($now - $SeenAt[$id]) -ge 180 -and $id -lt [long]$State.offset) { $ack = $id + 1 } else { break }
+    }
+    if ($ack -gt 0) { foreach ($id in @($SeenAt.Keys)) { if ($id -lt $ack) { $SeenAt.Remove($id) } } }
+    $ack
+}
+
+$lastEnforce = 0
 while ($true) {
     try {
-        $resp = Invoke-Tg 'getUpdates' @{ offset = [long]$State.offset; timeout = 20; allowed_updates = @('message') }
+        $params = @{ timeout = 0; allowed_updates = @('message', 'callback_query') }
+        $ack = Get-AckOffset
+        if ($ack -gt 0) { $params.offset = $ack }
+        $resp = Invoke-Tg 'getUpdates' $params
         foreach ($u in @($resp.result)) {
             if ($null -eq $u) { continue }
-            $State.offset = [long]$u.update_id + 1
+            $id = [long]$u.update_id
+            if (-not $SeenAt.ContainsKey($id)) { $SeenAt[$id] = Get-Now }
+            if ($id -lt [long]$State.offset) { continue }   # already handled
+            $State.offset = $id + 1
             Save-State
-            # ignore stale commands (e.g. sent while the computer was off)
-            if ($u.message -and ((Get-Now) - [long]$u.message.date) -lt 600) {
-                try { Handle-Message $u.message } catch { Write-Log "handle failed: $_" }
+            if ($u.message) {
+                # ignore stale commands (e.g. sent while the computer was off)
+                if (((Get-Now) - [long]$u.message.date) -lt 600) {
+                    try { Handle-Message $u.message } catch { Write-Log "handle failed: $_" }
+                }
+            } elseif ($u.callback_query) {
+                try { Handle-Callback $u.callback_query } catch { Write-Log "callback failed: $_" }
             }
         }
     } catch {
-        Write-Log "telegram poll failed: $_"
-        Start-Sleep -Seconds 10
+        # 409 = another computer polled at the same moment; just try again
+        if ("$_" -notmatch '409') { Write-Log "telegram poll failed: $_"; Start-Sleep -Seconds 8 }
     }
-    try { Check-Timer; Check-Daily; Enforce-Lock; Watch-Logons } catch { Write-Log "enforce failed: $_" }
+    try { Check-Timer } catch { Write-Log "timer failed: $_" }
+    if ((Get-Now) - $lastEnforce -ge 10) {
+        $lastEnforce = Get-Now
+        try { Check-Daily; Enforce-Lock; Watch-Logons } catch { Write-Log "enforce failed: $_" }
+    }
+    Start-Sleep -Seconds 2
 }

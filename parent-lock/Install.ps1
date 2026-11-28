@@ -124,7 +124,9 @@ if ($AnswersFile) {
 
     $lastUpdate = 0
     $found = [ordered]@{}
-    $upd = Tg $token 'getUpdates' @{ timeout = 0 }
+    $upd = $null
+    for ($try = 0; $try -lt 5 -and -not $upd; $try++) { try { $upd = Tg $token 'getUpdates' @{ timeout = 0 } } catch { Start-Sleep -Seconds 1 } }
+    if (-not $upd) { throw 'Could not read messages from Telegram. Try again.' }
     foreach ($u in @($upd.result)) {
         if ($null -eq $u) { continue }
         if ([long]$u.update_id -gt $lastUpdate) { $lastUpdate = [long]$u.update_id }
@@ -136,7 +138,7 @@ if ($AnswersFile) {
     $chatIds = if ($ans.chatIds) { @($ans.chatIds | ForEach-Object { [string]$_ }) } else { @($found.Keys) }
     if ($chatIds.Count -eq 0) { throw "No Telegram chat found. Send /start to @$($me.result.username) first, then run again." }
     foreach ($k in $found.Keys) { if ($chatIds -contains $k) { Say "Controller: $($found[$k]) ($k)" } }
-    [void](Tg $token 'getUpdates' @{ offset = $lastUpdate + 1; timeout = 0 })
+    # (not confirmed here: other computers sharing this bot must still see these messages)
 
     $kids = @($ans.kidAccounts | ForEach-Object { [string]$_ } | Where-Object { $_ })
     if ($kids.Count -eq 0) { throw 'kidAccounts is empty.' }
@@ -173,7 +175,7 @@ elseif (-not $keepConfig) {
 
     # -------------------------------------------------------------- 2. bot token
     Say ''
-    Say '2) Each computer needs its OWN Telegram bot (create it with @BotFather).' Cyan
+    Say '2) Telegram bot token (from @BotFather). Several computers may share the SAME bot.' Cyan
     do {
         $token = (Read-Host '   Paste the bot token here (looks like 123456789:ABC...)').Trim()
         $me = $null
@@ -192,7 +194,10 @@ elseif (-not $keepConfig) {
     $lastUpdate = 0
     do {
         [void](Read-Host '   When done, press Enter here')
-        $upd = Tg $token 'getUpdates' @{ timeout = 0 }
+        $upd = $null
+        # another computer on the same bot may poll at the same moment (409) - just try again
+        for ($try = 0; $try -lt 5 -and -not $upd; $try++) { try { $upd = Tg $token 'getUpdates' @{ timeout = 0 } } catch { Start-Sleep -Seconds 1 } }
+        if (-not $upd) { $upd = @{ result = @() } }
         foreach ($u in @($upd.result)) {
             if ($null -eq $u) { continue }
             if ([long]$u.update_id -gt $lastUpdate) { $lastUpdate = [long]$u.update_id }
@@ -207,7 +212,7 @@ elseif (-not $keepConfig) {
     foreach ($k in $chats.Keys) { Say "     - $($chats[$k])" Green }
     if (-not (Ask-YesNo '   Is that correct?' $true)) { Say 'Setup cancelled. Run install.bat again.' Red; exit 1 }
     # mark these messages as read
-    [void](Tg $token 'getUpdates' @{ offset = $lastUpdate + 1; timeout = 0 })
+    # (not confirmed here: other computers sharing this bot must still see these messages)
 
     # -------------------------------------------------------------- 4. kids' accounts
     Say ''

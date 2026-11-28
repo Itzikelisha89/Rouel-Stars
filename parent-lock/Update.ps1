@@ -2,9 +2,10 @@
 # Run via update.bat (asks for administrator rights). Keeps the bot, chat and kids' accounts.
 #   -DailyNet "19:00"      block the internet every day at this time ("none" turns it off; default 19:00)
 #   -KeepKidsStandard      do NOT give the kids' accounts their administrator rights back
+#   -PcName "name"         the name this computer shows in Telegram (several computers can share one bot)
 # Output also goes to update-result.txt next to this script; it ends with UPDATE OK or UPDATE FAILED.
 #Requires -Version 5.1
-param([string]$DailyNet = '19:00', [switch]$KeepKidsStandard)
+param([string]$DailyNet = '19:00', [switch]$KeepKidsStandard, [string]$PcName = '')
 
 $ErrorActionPreference = 'Stop'
 $Base     = 'C:\ProgramData\ParentLock'
@@ -44,6 +45,10 @@ if ($DailyNet -eq 'none') {
     $state | Add-Member -NotePropertyName dailyNet -NotePropertyValue ('{0:00}:{1:00}' -f $hh, $mm) -Force
     $state | Add-Member -NotePropertyName dailyDone -NotePropertyValue $done -Force
     Write-Host "Daily internet block: every day at $($state.dailyNet)"
+}
+if ($PcName) {
+    $state | Add-Member -NotePropertyName pcName -NotePropertyValue $PcName -Force
+    Write-Host "Name in Telegram: $PcName"
 }
 $state | ConvertTo-Json | Set-Content $statePath -Encoding UTF8
 
