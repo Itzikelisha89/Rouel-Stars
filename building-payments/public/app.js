@@ -124,7 +124,7 @@
   $("#btnLogout").addEventListener("click", async () => {
     await api("POST", "logout").catch(() => {});
     S = null;
-    document.body.classList.remove("role-admin", "role-contractor", "role-resident", "role-tenant");
+    document.body.classList.remove("role-admin", "role-contractor", "role-resident", "role-tenant", "role-authority");
     showLogin();
   });
 
@@ -142,10 +142,10 @@
   }
 
   const isAdmin = () => S && S.role === "admin";
-  const ROLE_TXT = { contractor: "צפייה · קבלן", resident: "צפייה · דיירים" };
+  const ROLE_TXT = { contractor: "צפייה · קבלן", resident: "צפייה · דיירים", authority: "צפייה · עיריית בת ים" };
   function applyRole() {
     const r = S.role || "admin";
-    document.body.classList.remove("role-admin", "role-contractor", "role-resident", "role-tenant");
+    document.body.classList.remove("role-admin", "role-contractor", "role-resident", "role-tenant", "role-authority");
     document.body.classList.add("role-" + r);
     const badge = $("#roleBadge"), banner = $("#viewerBanner");
     if (r === "admin") { badge.hidden = true; banner.hidden = true; return; }
@@ -155,6 +155,8 @@
     banner.hidden = false;
     banner.innerHTML = svg('<path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5l8-3z"/>') + (r === "contractor"
       ? `<div><strong>שלום${S.project.contractor ? " " + esc(S.project.contractor) : ""},</strong> כאן מוצג מצב הגבייה והחתימות של כל דירה, כולל צילומי הצ׳קים ודפי החתימה. הגישה היא לצפייה בלבד.</div>`
+      : r === "authority"
+      ? `<div><strong>לכבוד עיריית בת ים, מחלקת מבנים מסוכנים.</strong> כאן מוצג בזמן אמת מצב ההתארגנות של דיירי ${esc(S.project.address)} לביצוע תיקון הליקויים: גבייה מכל דירה, דפי חתימה על הצעת המחיר, ומסמכי הפרויקט (הצעת המחיר החתומה של הקבלן ומכתב העירייה). הגישה היא לצפייה בלבד, ופרטים כספיים אישיים של הדיירים אינם מוצגים.</div>`
       : `<div><strong>שלום לדיירי הבניין,</strong> כאן אפשר לעקוב אחרי התקדמות הגבייה והחתימות לקראת עבודות החיזוק. לחיצה על דירה מציגה את המצב שלה.</div>`);
   }
 
@@ -1188,6 +1190,7 @@
   const loginLink = (code) => `${location.origin}/#k=${encodeURIComponent(code)}`;
   function shareMessage(role, code) {
     const P = S.project;
+    if (role === "authority") return `שלום רב,\nלהלן קישור לצפייה במערכת המעקב של פרויקט תיקון הליקויים במבנה ב${P.address} (גוש 7150 חלקה 281).\nבמערכת מוצגים בזמן אמת מצב הגבייה מכל דירה, דפי החתימה, והצעת המחיר החתומה של הקבלן.\n\nכניסה בלחיצה, ללא סיסמה: ${loginLink(code)}`;
     return role === "contractor"
       ? `שלום${P.contractor ? " " + P.contractor : ""},\nזו הגישה למערכת המעקב של ${P.name} (${P.address}).\nכאן תוכל לראות את מצב התשלומים, צילומי הצ׳קים ודפי החתימה של כל הדירות.\n\nכניסה בלחיצה: ${loginLink(code)}\nקוד גישה: ${code}`
       : `שלום לדיירי ${P.address},\nהקמנו מערכת מעקב לפרויקט החיזוק. כאן אפשר לראות בכל רגע מי שילם ומי מסר דף חתימה.\n\nכניסה בלחיצה: ${loginLink(code)}\nקוד גישה: ${code}`;
@@ -1221,7 +1224,7 @@
   }
   function renderShare() {
     renderTenants();
-    for (const role of ["contractor", "resident"]) {
+    for (const role of ["contractor", "authority", "resident"]) {
       const body = $(`.share-card[data-role=${role}] .share-body`);
       const code = access[role];
       const vis = (access.visits || {})[role];

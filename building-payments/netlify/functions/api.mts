@@ -198,8 +198,8 @@ const log = (s: State, text: string, apt?: number) =>
 
 /* ----------------------------- auth ------------------------------- */
 
-type Role = "admin" | "contractor" | "resident" | "tenant";
-type ViewerRole = "contractor" | "resident";
+type Role = "admin" | "contractor" | "resident" | "tenant" | "authority";
+type ViewerRole = "contractor" | "resident" | "authority";
 interface Session { role: Role; apt?: number }
 
 interface ViewerAccess {
@@ -261,7 +261,7 @@ function sameCode(auth: AuthRecord, a: string, b: string) {
 /** Which role does this password unlock? */
 function sessionForPassword(auth: AuthRecord, password: string): Session | null {
   if (checkPassword(auth, password)) return { role: "admin" };
-  for (const r of ["contractor", "resident"] as ViewerRole[]) {
+  for (const r of ["contractor", "resident", "authority"] as ViewerRole[]) {
     const v = auth.viewers?.[r];
     if (v?.code && sameCode(auth, password, v.code)) return { role: r };
   }
@@ -291,7 +291,7 @@ function verify(auth: AuthRecord, token: string | undefined): Session | null {
   if (!safeEqual(mac, expected)) return null;
   try {
     const p = JSON.parse(Buffer.from(body, "base64url").toString());
-    const role: Role = ["contractor", "resident", "tenant"].includes(p.r) ? p.r : "admin";
+    const role: Role = ["contractor", "resident", "tenant", "authority"].includes(p.r) ? p.r : "admin";
     const ses: Session = role === "tenant" ? { role, apt: Number(p.a) } : { role };
     const acc = accessFor(auth, ses);
     if (!acc || !acc.code || p.exp <= Date.now() || p.v !== acc.v) return null;
@@ -465,7 +465,7 @@ async function route(req: Request, context: Context): Promise<Response> {
 
   /* ---- documents: manager + contractor only ---- */
   if (parts[0] === "file" && parts[1] && method === "GET") {
-    if (role === "resident" || role === "tenant") {
+    if (role === "resident" || role === "tenant" || role === "authority") {
       // residents may open the building photo and the shared project documents only
       const { state } = await loadState();
       const shared = new Set([state.project.photo, ...(state.docs ?? []).flatMap((d) => d.files)].filter(Boolean));
@@ -482,7 +482,7 @@ async function route(req: Request, context: Context): Promise<Response> {
     const tenants: Record<string, string> = {};
     for (const [k, v] of Object.entries(auth.tenants ?? {})) if (v.code) tenants[k] = v.code;
     const visits = ((await kv().get("visits", { type: "json" })) as Visits | null) ?? {};
-    return json({ contractor: auth.viewers?.contractor?.code ?? null, resident: auth.viewers?.resident?.code ?? null, tenants, visits });
+    return json({ contractor: auth.viewers?.contractor?.code ?? null, resident: auth.viewers?.resident?.code ?? null, authority: auth.viewers?.authority?.code ?? null, tenants, visits });
   }
   if (parts[0] === "access" && parts[1] === "apt" && /^\d{1,2}$/.test(parts[2] ?? "")) {
     const apt = parts[2];
@@ -497,7 +497,7 @@ async function route(req: Request, context: Context): Promise<Response> {
     await mutate((s) => log(s, method === "POST" ? `דירה ${apt}: נוצר קישור אישי לדייר` : `דירה ${apt}: בוטל הקישור האישי`, Number(apt)));
     return json({ code: tenants[apt].code || null });
   }
-  if (parts[0] === "access" && (parts[1] === "contractor" || parts[1] === "resident")) {
+  if (parts[0] === "access" && (parts[1] === "contractor" || parts[1] === "resident" || parts[1] === "authority")) {
     const r = parts[1] as ViewerRole;
     const viewers = { ...(auth.viewers ?? {}) };
     const prevV = viewers[r]?.v ?? 0;
@@ -506,8 +506,8 @@ async function route(req: Request, context: Context): Promise<Response> {
     else return err("לא נמצא", 404);
     await kv().setJSON("auth", { ...auth, viewers });
     await mutate((s) => log(s, method === "POST"
-      ? `נוצר קוד צפייה חדש ל${r === "contractor" ? "קבלן" : "דיירים"}`
-      : `בוטלה גישת הצפייה של ה${r === "contractor" ? "קבלן" : "דיירים"}`));
+      ? `נוצר קוד צפייה חדש ל${({ contractor: "קבלן", resident: "דיירים", authority: "עירייה" } as const)[r]}`
+      : `בוטלה גישת הצפייה של ה${({ contractor: "קבלן", resident: "דיירים", authority: "עירייה" } as const)[r]}`));
     return json({ code: viewers[r]!.code || null });
   }
 

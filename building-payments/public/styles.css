@@ -616,3 +616,7 @@ body.role-tenant .no-resident { display: none !important; }
   .rp-table td.c-act { grid-column: 3; grid-row: 1 / span 3; }
 }
 @media (max-width: 700px) { .rp-table tr.miss td.rc.num { display: none; } }
+
+/* municipality view */
+body.role-authority .no-resident { display: none !important; }
+.share-ic.authority { background: var(--partial-soft); color: var(--partial); }
