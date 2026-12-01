@@ -1,3 +1,5 @@
 node_modules/
 *.mp4
 second-player-view.jpg
+film/out/
+film/scene/timeline.js
