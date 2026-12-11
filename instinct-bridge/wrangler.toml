@@ -1,0 +1,27 @@
+name = "instinct-bridge"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+# Check Instinct's email for replies every minute
+[triggers]
+crons = ["* * * * *"]
+
+[[kv_namespaces]]
+binding = "STATE"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[vars]
+MY_EMAIL = "your.address@gmail.com"
+INSTINCT_EMAIL = "your-instinct@mail.instinct.com"
+ALLOWED_WA_NUMBER = "9725XXXXXXXX"   # your WhatsApp number, digits only, with country code
+WA_PHONE_NUMBER_ID = "REPLACE_WITH_PHONE_NUMBER_ID"
+GRAPH_VERSION = "v24.0"
+
+# Secrets (set with `wrangler secret put NAME`, never commit them):
+#   WA_TOKEN            permanent System User token from Meta
+#   WA_APP_SECRET       Meta app secret (verifies webhook signatures)
+#   WA_VERIFY_TOKEN     any random string; paste the same in Meta's webhook setup
+#   GMAIL_CLIENT_ID     Google OAuth client (Web application)
+#   GMAIL_CLIENT_SECRET
+#   SETUP_KEY           random string protecting /oauth/start
+#   ELEVENLABS_API_KEY  optional: voice-note transcription
