@@ -13,7 +13,7 @@
 | מוואטסאפ ל-Instinct | מ-Instinct לוואטסאפ |
 |---|---|
 | טקסט | טקסט, כולל פיצול של הודעות ארוכות |
-| הודעה קולית: מתומללת לטקסט (ElevenLabs). בלי מפתח נשלחת כקובץ מצורף | תמונות וקבצים מצורפים |
+| הודעה קולית: מתומללת לטקסט (Gemini או ElevenLabs). בלי מפתח נשלחת כקובץ מצורף | תמונות וקבצים מצורפים |
 | תמונות, וידאו, מסמכים (עם הכיתוב) | |
 | מיקום, אנשי קשר | |
 
@@ -48,7 +48,7 @@ npx wrangler secret put WA_VERIFY_TOKEN
 npx wrangler secret put GMAIL_CLIENT_ID
 npx wrangler secret put GMAIL_CLIENT_SECRET
 npx wrangler secret put SETUP_KEY
-npx wrangler secret put ELEVENLABS_API_KEY   # רשות
+npx wrangler secret put GEMINI_API_KEY       # רשות: תמלול הודעות קוליות
 npx wrangler deploy
 ```
 מלא ב-`wrangler.toml` את `MY_EMAIL`, `INSTINCT_EMAIL` ו-`ALLOWED_WA_NUMBER`.

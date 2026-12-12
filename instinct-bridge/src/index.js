@@ -6,6 +6,7 @@
 
 import {
   base64UrlToBytes,
+  bytesToBase64,
   buildMime,
   bytesToBase64Url,
   chunkText,
@@ -156,6 +157,7 @@ async function whatsappToEmailContent(env, msg) {
 }
 
 async function transcribe(env, media) {
+  if (env.GEMINI_API_KEY) return transcribeGemini(env, media);
   if (!env.ELEVENLABS_API_KEY) return '';
   const form = new FormData();
   form.append('model_id', 'scribe_v1');
@@ -171,6 +173,28 @@ async function transcribe(env, media) {
   }
   const data = await res.json();
   return (data.text || '').trim();
+}
+
+async function transcribeGemini(env, media) {
+  const model = env.GEMINI_MODEL || 'gemini-flash-latest';
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+    body: JSON.stringify({
+      contents: [{
+        parts: [
+          { inlineData: { mimeType: media.mimeType, data: bytesToBase64(media.bytes) } },
+          { text: 'Transcribe this voice message verbatim in its original language (usually Hebrew). Output only the transcript.' },
+        ],
+      }],
+    }),
+  });
+  if (!res.ok) {
+    console.error('gemini transcription failed', res.status, await res.text());
+    return '';
+  }
+  const data = await res.json();
+  return (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
 }
 
 // ---------------------------------------------------------------- Gmail out
@@ -463,7 +487,7 @@ async function health(env) {
     whatsapp: !!(env.WA_TOKEN && env.WA_PHONE_NUMBER_ID && env.WA_APP_SECRET && env.WA_VERIFY_TOKEN),
     gmail_client: !!(env.GMAIL_CLIENT_ID && env.GMAIL_CLIENT_SECRET),
     gmail_connected: !!((await env.STATE.get('gmail:refresh')) || env.GMAIL_REFRESH_TOKEN),
-    transcription: !!env.ELEVENLABS_API_KEY,
+    transcription: !!(env.GEMINI_API_KEY || env.ELEVENLABS_API_KEY),
     allowed_number: !!env.ALLOWED_WA_NUMBER,
   };
   return Response.json(checks);

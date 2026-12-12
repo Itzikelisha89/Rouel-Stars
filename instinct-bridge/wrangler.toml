@@ -24,4 +24,5 @@ GRAPH_VERSION = "v24.0"
 #   GMAIL_CLIENT_ID     Google OAuth client (Web application)
 #   GMAIL_CLIENT_SECRET
 #   SETUP_KEY           random string protecting /oauth/start
-#   ELEVENLABS_API_KEY  optional: voice-note transcription
+#   GEMINI_API_KEY      optional: voice-note transcription (preferred)
+#   ELEVENLABS_API_KEY  optional: alternative transcription
