@@ -28,7 +28,8 @@ window.CONFIG = {
     { file: 'photos/04.jpg', year: '', text: 'תמיד מעל ומעבר 😉', fy: -0.4 },
     { file: 'photos/05.jpg', year: '', text: 'מדליק אור בכל מקום שהוא מגיע', fy: -0.05 },
     { file: 'photos/06.jpg', year: '', text: 'חיוך אחד – וכל החדר נרגע', fy: -0.3 },
-    { file: 'photos/07.jpg', year: '', text: 'מפקד במדים. חבר אמיתי בלב.', fy: 0.1 },
+    { file: 'photos/07.jpg', year: '', text: 'לא רק מפקד – חלק מהחבר\'ה', fy: -0.2, fx: 1 },
+    { file: 'photos/08.jpg', year: '', text: 'מפקד במדים. חבר אמיתי בלב.', fy: 0.1 },
   ],
 
   // ברכות מהצוות. דוגמה: להחליף במשפטים אמיתיים (שורה אחת, ספציפית!)

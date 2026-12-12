@@ -351,7 +351,7 @@
       ctx.fillStyle = '#f7f3ea'; ctx.fillRect(-fw / 2 - 26, -fh / 2 - 26, fw + 52, fh + 140);
       ctx.shadowColor = 'transparent';
       ctx.save(); ctx.beginPath(); ctx.rect(-fw / 2, -fh / 2, fw, fh); ctx.clip();
-      if (p.ok) drawCover(p, -fw / 2, -fh / 2, fw, fh, 1 + u * 0.14, (i % 2 ? 0.3 : -0.3) * u, clamp(fy - 0.15 * u, -1, 1));
+      if (p.ok) drawCover(p, -fw / 2, -fh / 2, fw, fh, 1 + u * 0.14, P.fx !== undefined ? P.fx : (i % 2 ? 0.3 : -0.3) * u, clamp(fy - 0.15 * u, -1, 1));
       else placeholder(i, -fw / 2, -fh / 2, fw, fh);
       // הבהוב חם על התמונה
       const sh = ctx.createLinearGradient(-fw, 0, fw, 0); const sp = lerp(-0.2, 1.2, u);
