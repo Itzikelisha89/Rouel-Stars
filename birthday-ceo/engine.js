@@ -12,7 +12,7 @@
   const TL = {};
   let at = 0;
   const add = (k, d) => { TL[k] = { a: at, b: at + d }; at += d; };
-  add('open', 9); add('title', 8); add('globe', 14);
+  add('open', 9); add('title', 8); add('globe', 14); if (C.network) add('net', 13);
   add('photos', Math.max(1, C.photos.length) * PHOTO_SEC);
   add('msgs', 20); add('family', 11); add('finale', 15);
   const TOTAL = at;
@@ -20,7 +20,7 @@
   const VALUES = C.values && C.values.length ? C.values : null;
   const VAL_SEC = VALUES ? 12 / VALUES.length : 0;
   const HITS = [TL.title.a + 0.6, TL.globe.a, ...(VALUES ? VALUES.slice(1).map((_, i) => TL.globe.a + (i + 1) * VAL_SEC) : []),
-    TL.photos.a, TL.msgs.a, TL.msgs.a + 14.5, TL.finale.a].sort((a, b) => a - b);
+    ...(TL.net ? [TL.net.a] : []), TL.photos.a, TL.msgs.a, TL.msgs.a + 14.5, TL.finale.a].sort((a, b) => a - b);
   window.TIMELINE = { total: TOTAL, scenes: TL, hits: HITS, photoSec: PHOTO_SEC, photos: C.photos.length };
 
   // ---------- כלים ----------
@@ -190,6 +190,7 @@
     ctx.save(); ctx.translate(W / 2, H / 2 - 40); ctx.scale(scale, scale);
     revealText(C.name, 0, 0, SERIF(900, 190), k, { gold: true, shimmer: lt * 0.18, glow: 40, spacing: 4 });
     ctx.restore();
+    if (C.role) revealText(C.role, W / 2, H / 2 - 190, SANS(300, 44), seg(lt, 1.8, 3), { color: '#f0c878', spacing: 10 });
     revealText('יום הולדת שמח', W / 2, H / 2 + 120, SANS(300, 56), seg(lt, 2.4, 3.6), { color: '#f6e7c8', spacing: 14 });
     const lw = 520 * eio(seg(lt, 2.2, 3.4));
     ctx.fillStyle = goldGrad(W / 2 - lw, W / 2 + lw, lt * 0.2); ctx.fillRect(W / 2 - lw / 2, H / 2 + 72, lw, 2);
@@ -307,6 +308,99 @@
       VALUES.forEach((v, i) => revealText(v.word, x0 - i * gap, H / 2 - 20, SERIF(900, 120), seg(lt, allAt + i * 0.15, allAt + 0.8 + i * 0.15), { gold: true, glow: 30, shimmer: lt * 0.2 }));
       for (let i = 0; i < n - 1; i++) { ctx.save(); ctx.globalAlpha *= k; ctx.fillStyle = '#f0c878'; ctx.beginPath(); ctx.arc(x0 - (i + 0.5) * gap, H / 2 - 20, 7, 0, 7); ctx.fill(); ctx.restore(); }
     }
+  }
+
+  // ---------- סצנה: הרשת (נתבים, מתגים, שרתים) ----------
+  const NODES = (() => { const out = [], types = ['router', 'switch', 'server'];
+    for (let i = 0; i < 20; i++) { const ring = i < 8 ? 0 : 1, k = ring ? (i - 8) / 12 : i / 8;
+      const ang = k * 6.283 + (ring ? 0.26 : 0) - Math.PI / 2, r = ring ? 430 : 250;
+      out.push({ x: W / 2 + Math.cos(ang) * r * 1.55, y: H / 2 + 20 + Math.sin(ang) * r * 0.72, type: types[i % 3], ring, i }); }
+    return out; })();
+  const NET_LABEL = { router: 'נתב', switch: 'מתג', server: 'שרת' };
+  function nodeIcon(n, a, lt) {
+    ctx.save(); ctx.globalAlpha *= a; ctx.translate(n.x, n.y);
+    const led = (j) => (Math.sin(lt * 9 + n.i * 3 + j * 2) > 0 ? '#7CFFB2' : '#1f5c3a');
+    ctx.strokeStyle = '#7fd6ff'; ctx.lineWidth = 2; ctx.fillStyle = 'rgba(10,30,60,0.85)';
+    ctx.shadowColor = '#3fb6ff'; ctx.shadowBlur = 18;
+    if (n.type === 'router') {
+      ctx.beginPath(); ctx.arc(0, 0, 26, 0, 7); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
+      for (let j = 0; j < 4; j++) { ctx.save(); ctx.rotate(j * Math.PI / 2 + Math.PI / 4); ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(18, 0); ctx.moveTo(13, -5); ctx.lineTo(18, 0); ctx.lineTo(13, 5); ctx.stroke(); ctx.restore(); }
+    } else if (n.type === 'switch') {
+      roundRect(-38, -14, 76, 28, 6); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
+      for (let j = 0; j < 6; j++) { ctx.fillStyle = led(j); ctx.fillRect(-30 + j * 11, -4, 7, 8); }
+    } else {
+      for (let j = 0; j < 3; j++) { roundRect(-24, -30 + j * 20, 48, 17, 3); ctx.fillStyle = 'rgba(10,30,60,0.85)'; ctx.fill(); ctx.stroke();
+        ctx.shadowBlur = 0; ctx.fillStyle = led(j); ctx.beginPath(); ctx.arc(14, -21.5 + j * 20, 3, 0, 7); ctx.fill(); }
+    }
+    ctx.shadowBlur = 0; ctx.font = SANS(300, 18); ctx.fillStyle = 'rgba(190,225,255,0.8)'; ctx.textAlign = 'center'; ctx.direction = 'rtl';
+    ctx.fillText(NET_LABEL[n.type], 0, n.type === 'server' ? 52 : 46);
+    ctx.restore();
+  }
+  function sNet(t, lt) {
+    const N = C.network, cx = W / 2, cy = H / 2 + 20;
+    // רשת טכנולוגית ברקע
+    ctx.save(); ctx.strokeStyle = 'rgba(80,170,255,0.07)'; ctx.lineWidth = 1;
+    for (let x = (lt * 20) % 60; x < W; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    for (let y = 0; y < H; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+    // גשם בינארי בצדדים
+    ctx.font = '20px monospace'; ctx.textAlign = 'center';
+    for (let c = 0; c < 26; c++) {
+      const x = c < 13 ? 30 + c * 22 : W - 30 - (c - 13) * 22, sp = 120 + rnd(c) * 200;
+      for (let r = 0; r < 14; r++) {
+        const y = ((rnd(c + 50) * H + lt * sp - r * 26) % (H + 400) + H + 400) % (H + 400) - 200;
+        ctx.fillStyle = `rgba(120,255,180,${(r === 0 ? 0.6 : 0.25 * (1 - r / 14)) * (1 - Math.abs(c < 13 ? c : c - 13) / 14)})`;
+        ctx.fillText(rnd(c * 31 + r + Math.floor(lt * 8)) > 0.5 ? '1' : '0', x, y);
+      }
+    }
+    ctx.restore();
+    // קווים: כל צומת לאמצע, וכמה בין צמתים
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+    const links = [];
+    NODES.forEach((n, i) => { links.push([n, { x: cx, y: cy }, 1.4 + i * 0.12]); if (n.ring) links.push([n, NODES[(i - 8) % 8], 2.2 + i * 0.1]); });
+    for (const [a, b, st] of links) {
+      const k = eio(seg(lt, st, st + 0.9)); if (k <= 0) continue;
+      const ex = lerp(a.x, b.x, k), ey = lerp(a.y, b.y, k);
+      const gold = seg(lt, 7, 9);
+      ctx.strokeStyle = `rgba(${lerp(90, 255, gold)},${lerp(190, 205, gold)},${lerp(255, 120, gold)},0.45)`; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(ex, ey); ctx.stroke();
+      // חבילות מידע שזורמות פנימה
+      if (k >= 1) for (let q = 0; q < 3; q++) {
+        const u = ((lt * 0.55 + q / 3 + rnd(st * 10)) % 1);
+        const px = lerp(a.x, b.x, u), py = lerp(a.y, b.y, u);
+        const g = ctx.createRadialGradient(px, py, 0, px, py, 12);
+        g.addColorStop(0, gold > 0.5 ? 'rgba(255,230,160,0.95)' : 'rgba(170,240,255,0.95)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.fillRect(px - 12, py - 12, 24, 24);
+      }
+    }
+    ctx.restore();
+    NODES.forEach((n, i) => nodeIcon(n, eout(seg(lt, 0.3 + i * 0.07, 0.9 + i * 0.07)), lt));
+    // הצומת המרכזי: אמין
+    const ck = back(seg(lt, 1, 2));
+    if (ck > 0) {
+      const pulse = (lt * 0.9) % 1;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter';
+      for (let r = 0; r < 2; r++) { const pp = (pulse + r * 0.5) % 1; ctx.strokeStyle = `rgba(255,210,130,${(1 - pp) * 0.6})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(cx, cy, 100 + pp * 160, 0, 7); ctx.stroke(); }
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, 200); g.addColorStop(0, 'rgba(255,200,110,0.5)'); g.addColorStop(1, 'rgba(255,160,60,0)');
+      ctx.fillStyle = g; ctx.fillRect(cx - 200, cy - 200, 400, 400); ctx.restore();
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(ck, ck);
+      ctx.fillStyle = 'rgba(15,20,40,0.92)'; ctx.strokeStyle = '#f0c878'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, 96, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.restore();
+      revealText(C.firstName, cx, cy - 4, SERIF(900, 68), seg(lt, 1.4, 2.2), { gold: true, glow: 20, shimmer: lt * 0.3, rise: 0 });
+    }
+    revealText(N.title, W / 2, 120, SERIF(900, 76), seg(lt, 2, 3.4), { gold: true, glow: 26, shimmer: lt * 0.2 });
+    // שורת סטטוס
+    N.status.forEach(([k, v], i) => {
+      const a = 6 + i * 1.6, x = W / 2 + (1 - i) * 420, y = H - 110, kk = seg(lt, a, a + 0.6);
+      if (kk <= 0) return;
+      ctx.save(); ctx.globalAlpha *= eout(kk);
+      ctx.fillStyle = 'rgba(5,20,15,0.75)'; ctx.strokeStyle = 'rgba(124,255,178,0.6)'; ctx.lineWidth = 2;
+      roundRect(x - 195, y - 42, 390, 84, 14); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#7CFFB2'; ctx.beginPath(); ctx.arc(x + 172, y, 7, 0, 7); ctx.fill();
+      ctx.restore();
+      revealText(k, x + 45, y, SANS(300, 30), kk, { color: '#c8ffe0', blur: false, rise: 0 });
+      const typed = v === '∞' ? v : v.slice(0, Math.ceil(v.length * seg(lt, a + 0.3, a + 0.9)));
+      revealText(typed, x - 115, y, SERIF(900, v === '∞' ? 60 : 44), seg(lt, a + 0.3, a + 0.7), { gold: true, glow: 18, blur: false, rise: 0 });
+    });
   }
 
   // ---------- סצנה 4: מסע בתמונות ----------
@@ -509,13 +603,13 @@
     }
     revealText(C.finale.title, W / 2, H / 2 - 90, SERIF(900, 150), seg(lt, 0.3, 1.8), { gold: true, glow: 40, shimmer: lt * 0.2, spacing: 2 });
     revealText(C.firstName, W / 2, H / 2 + 70, SERIF(700, 110), seg(lt, 1.3, 2.6), { color: '#fff', glow: 30 });
-    revealText(C.finale.thanks, W / 2, H / 2 + 210, SANS(300, 40), seg(lt, 4.5, 6), { color: '#f6e7c8', spacing: 2 });
-    revealText(C.company, W / 2, H - 120, SANS(700, 30), seg(lt, 7, 8.5), { color: '#f0c878', spacing: 22 });
+    revealText(C.finale.thanks, W / 2, H / 2 + 220, SERIF(700, 64), seg(lt, 4.5, 6), { gold: true, glow: 24, shimmer: lt * 0.2, spacing: 2 });
+    revealText(C.company, W / 2, H / 2 + 310, SERIF(900, 72), seg(lt, 6, 7.5), { color: '#fff', glow: 30, spacing: 6 });
     confetti(lt);
   }
 
   // ---------- הרכבת פריים ----------
-  const SC = { open: sOpen, title: sTitle, globe: VALUES ? sValues : sGlobe, photos: sPhotos, msgs: sMsgs, family: sFamily, finale: sFinale };
+  const SC = { net: sNet, open: sOpen, title: sTitle, globe: VALUES ? sValues : sGlobe, photos: sPhotos, msgs: sMsgs, family: sFamily, finale: sFinale };
   function render(t) {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
     background(t);
