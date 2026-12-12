@@ -17,7 +17,10 @@
   add('msgs', 20); add('family', 11); add('finale', 15);
   const TOTAL = at;
   // רגעי "בום" (מכה במוזיקה, הבזק, רעידת מצלמה)
-  const HITS = [TL.title.a + 0.6, TL.globe.a, TL.photos.a, TL.msgs.a, TL.msgs.a + 14.5, TL.finale.a];
+  const VALUES = C.values && C.values.length ? C.values : null;
+  const VAL_SEC = VALUES ? 12 / VALUES.length : 0;
+  const HITS = [TL.title.a + 0.6, TL.globe.a, ...(VALUES ? VALUES.slice(1).map((_, i) => TL.globe.a + (i + 1) * VAL_SEC) : []),
+    TL.photos.a, TL.msgs.a, TL.msgs.a + 14.5, TL.finale.a].sort((a, b) => a - b);
   window.TIMELINE = { total: TOTAL, scenes: TL, hits: HITS, photoSec: PHOTO_SEC, photos: C.photos.length };
 
   // ---------- כלים ----------
@@ -30,9 +33,9 @@
   const back = (k) => { const c = 1.7; return 1 + (c + 1) * Math.pow(k - 1, 3) + c * Math.pow(k - 1, 2); };
   const rnd = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
   const env = (t, a, b, fi = 0.6, fo = 0.6) => Math.min(seg(t, a, a + fi), 1 - seg(t, b - fo, b));
-  const isHeb = (s) => /[֐-׿]/.test(s);
-  const SERIF = (w, px) => `${w} ${px}px "Frank Ruhl Libre", "Playfair Display", serif`;
-  const SANS = (w, px) => `${w} ${px}px "Heebo", sans-serif`;
+  const isHeb = (s) => /[\u0590-\u05FF\u0600-\u06FF]/.test(s); // עברית או ערבית
+  const SERIF = (w, px) => `${w} ${px}px "Frank Ruhl Libre", "Playfair Display", "Noto Naskh Arabic", serif`;
+  const SANS = (w, px) => `${w} ${px}px "Heebo", "Noto Naskh Arabic", sans-serif`;
 
   function goldGrad(x0, x1, shift = 0) {
     const g = ctx.createLinearGradient(x0, 0, x1, 0);
@@ -268,6 +271,44 @@
     });
   }
 
+  // ---------- סצנה 3 (חלופה): מי הוא, מילה אחרי מילה ----------
+  function burst(cx, cy, w, seed, n = 120, spread = 700) {
+    if (w <= 0 || w > 2.5) return;
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(255,215,140,${Math.max(0, 1 - w / 1.6) * 0.6})`; ctx.lineWidth = 4 * Math.max(0, 1 - w / 1.6) + 1;
+    ctx.beginPath(); ctx.arc(cx, cy, expo(w / 1.6) * 900, 0, 7); ctx.stroke();
+    for (let i = 0; i < n; i++) {
+      const ang = rnd(seed + i * 1.3) * 6.283, sp = spread * (0.4 + rnd(seed + i * 2.7)), d = sp * (1 - Math.exp(-w * 2)) / 2;
+      const a = Math.max(0, 1 - w / (1.2 + rnd(i) * 1.3));
+      ctx.fillStyle = `rgba(255,${200 + rnd(i) * 55},${120 + rnd(i + 1) * 100},${a})`;
+      ctx.beginPath(); ctx.arc(cx + Math.cos(ang) * d, cy + Math.sin(ang) * d * 0.6, 1.5 + rnd(seed + i) * 2.5, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+  }
+  function sValues(t, lt) {
+    const n = VALUES.length, allAt = n * VAL_SEC;
+    VALUES.forEach((v, i) => {
+      const a = i * VAL_SEC, la = lt - a;
+      if (la < 0 || la > VAL_SEC + 0.6) return;
+      burst(W / 2, H / 2 - 60, la, i * 50 + 3);
+      const out = seg(la, VAL_SEC - 0.4, VAL_SEC + 0.4);
+      ctx.save(); ctx.globalAlpha *= 1 - out;
+      ctx.translate(W / 2, H / 2 - 60); const sc = lerp(1.25, 1, eout(seg(la, 0, 0.9))) + la * 0.02 + out * 0.4; ctx.scale(sc, sc);
+      if (out > 0) ctx.filter = `blur(${out * 20}px)`;
+      revealText(v.word, 0, 0, SERIF(900, 280), seg(la, 0, 0.7), { gold: true, glow: 50, shimmer: lt * 0.25, rise: 0 });
+      ctx.restore();
+      ctx.save(); ctx.globalAlpha *= 1 - out;
+      revealText(v.line, W / 2, H / 2 + 150, SERIF(300, 60), seg(la, 0.7, 1.7), { color: '#f6ead2', glow: 12 });
+      ctx.restore();
+    });
+    const k = seg(lt, allAt, allAt + 1);
+    if (k > 0) {
+      const gap = 340, x0 = W / 2 + ((n - 1) * gap) / 2;
+      VALUES.forEach((v, i) => revealText(v.word, x0 - i * gap, H / 2 - 20, SERIF(900, 120), seg(lt, allAt + i * 0.15, allAt + 0.8 + i * 0.15), { gold: true, glow: 30, shimmer: lt * 0.2 }));
+      for (let i = 0; i < n - 1; i++) { ctx.save(); ctx.globalAlpha *= k; ctx.fillStyle = '#f0c878'; ctx.beginPath(); ctx.arc(x0 - (i + 0.5) * gap, H / 2 - 20, 7, 0, 7); ctx.fill(); ctx.restore(); }
+    }
+  }
+
   // ---------- סצנה 4: מסע בתמונות ----------
   function drawCover(im, x, y, w, h, zoom, px, py) {
     const ir = im.width / im.height, r = w / h;
@@ -300,7 +341,7 @@
       ctx.font = SERIF(900, 420); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.lineWidth = 2; ctx.strokeStyle = `rgba(240,200,120,${0.35})`;
       const yx = W / 2 + (i % 2 ? -1 : 1) * (420 - u * 160);
-      ctx.strokeText(P.year, yx, H / 2 - 30);
+      if (P.year) ctx.strokeText(P.year, yx, H / 2 - 30);
       // פולארויד
       const fw = 760, fh = 560, rot = (i % 2 ? -1 : 1) * (2.5 - u * 1.5) * DEG;
       const ent = back(seg(la, -0.5, 0.6));
@@ -329,7 +370,7 @@
     C.photos.forEach((P, i) => {
       const x = W - 360 - (W - 720) * (i + 0.5) / n, on = lt > i * PHOTO_SEC;
       ctx.fillStyle = on ? '#ffd88a' : 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.arc(x, H - 69, on ? 6 : 4, 0, 7); ctx.fill();
-      ctx.font = SANS(300, 20); ctx.textAlign = 'center'; ctx.fillText(P.year, x, H - 40);
+      if (P.year) { ctx.font = SANS(300, 20); ctx.textAlign = 'center'; ctx.fillText(P.year, x, H - 40); }
     });
   }
 
@@ -391,7 +432,7 @@
       ctx.fillText(nm, x, y);
     }
     ctx.restore();
-    revealText('מכל העובדים. מכל העולם.', W / 2, H - 110, SERIF(700, 50), seg(t, hs + 2.2, hs + 3.4), { gold: true, glow: 20, shimmer: t * 0.2 });
+    revealText(C.heartLine || 'מכל העובדים. מכל העולם.', W / 2, H - 110, SERIF(700, 50), seg(t, hs + 2.2, hs + 3.4), { gold: true, glow: 20, shimmer: t * 0.2 });
   }
 
   // ---------- סצנה 6: המשפחה ----------
@@ -458,7 +499,7 @@
     fireworks(lt);
     // הגיל, ענק ומאחור
     const ak = seg(lt, 1.2, 3.2);
-    if (ak > 0) {
+    if (ak > 0 && C.age) {
       ctx.save(); ctx.globalAlpha = 0.9 * eout(ak);
       ctx.translate(W / 2, H / 2 - 20); const sc = lerp(1.6, 1, eout(ak)) + lt * 0.004; ctx.scale(sc, sc);
       ctx.font = SERIF(900, 640); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -474,7 +515,7 @@
   }
 
   // ---------- הרכבת פריים ----------
-  const SC = { open: sOpen, title: sTitle, globe: sGlobe, photos: sPhotos, msgs: sMsgs, family: sFamily, finale: sFinale };
+  const SC = { open: sOpen, title: sTitle, globe: VALUES ? sValues : sGlobe, photos: sPhotos, msgs: sMsgs, family: sFamily, finale: sFinale };
   function render(t) {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over';
     background(t);
@@ -494,7 +535,7 @@
   }
 
   window.renderFrame = render;
-  window.READY = Promise.all([document.fonts.ready, imgsReady, ...['Frank Ruhl Libre', 'Heebo', 'Playfair Display'].flatMap((f) => [300, 700, 900].map((w) => document.fonts.load(`${w} 40px "${f}"`, 'אבג abc')))]);
+  window.READY = Promise.all([document.fonts.ready, imgsReady, ...['Frank Ruhl Libre', 'Heebo', 'Playfair Display'].flatMap((f) => [300, 700, 900].map((w) => document.fonts.load(`${w} 40px "${f}"`, 'אבג abc'))), document.fonts.load('700 40px "Noto Naskh Arabic"', 'كل عام')]);
 
   // ---------- מצב צפייה בדפדפן ----------
   if (!/render/.test(location.search)) {
