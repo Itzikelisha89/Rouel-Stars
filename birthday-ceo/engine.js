@@ -12,13 +12,13 @@
   const TL = {};
   let at = 0;
   const add = (k, d) => { TL[k] = { a: at, b: at + d }; at += d; };
-  add('open', 9); add('title', 8); add('globe', 14); if (C.network) add('net', 13);
+  add('open', 9); add('title', 8); add('globe', C.values && C.values.length ? C.values.length * 4.2 + 2.5 : 14); if (C.network) add('net', 17);
   add('photos', Math.max(1, C.photos.length) * PHOTO_SEC);
-  add('msgs', 20); add('family', 11); add('finale', 15);
+  add('msgs', 20); add('family', 13); add('finale', 15);
   const TOTAL = at;
   // רגעי "בום" (מכה במוזיקה, הבזק, רעידת מצלמה)
   const VALUES = C.values && C.values.length ? C.values : null;
-  const VAL_SEC = VALUES ? 12 / VALUES.length : 0;
+  const VAL_SEC = VALUES ? 4.2 : 0;
   const HITS = [TL.title.a + 0.6, TL.globe.a, ...(VALUES ? VALUES.slice(1).map((_, i) => TL.globe.a + (i + 1) * VAL_SEC) : []),
     ...(TL.net ? [TL.net.a] : []), TL.photos.a, TL.msgs.a, TL.msgs.a + 14.5, TL.finale.a].sort((a, b) => a - b);
   window.TIMELINE = { total: TOTAL, scenes: TL, hits: HITS, photoSec: PHOTO_SEC, photos: C.photos.length };
@@ -360,7 +360,7 @@
     for (const [a, b, st] of links) {
       const k = eio(seg(lt, st, st + 0.9)); if (k <= 0) continue;
       const ex = lerp(a.x, b.x, k), ey = lerp(a.y, b.y, k);
-      const gold = seg(lt, 7, 9);
+      const gold = seg(lt, 8, 10);
       ctx.strokeStyle = `rgba(${lerp(90, 255, gold)},${lerp(190, 205, gold)},${lerp(255, 120, gold)},0.45)`; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(ex, ey); ctx.stroke();
       // חבילות מידע שזורמות פנימה
@@ -390,7 +390,7 @@
     revealText(N.title, W / 2, 120, SERIF(900, 76), seg(lt, 2, 3.4), { gold: true, glow: 26, shimmer: lt * 0.2 });
     // שורת סטטוס
     N.status.forEach(([k, v], i) => {
-      const a = 6 + i * 1.6, x = W / 2 + (1 - i) * 420, y = H - 110, kk = seg(lt, a, a + 0.6);
+      const a = 8.5 + i * 2.4, x = W / 2 + (1 - i) * 420, y = H - 110, kk = seg(lt, a, a + 0.6);
       if (kk <= 0) return;
       ctx.save(); ctx.globalAlpha *= eout(kk);
       ctx.fillStyle = 'rgba(5,20,15,0.75)'; ctx.strokeStyle = 'rgba(124,255,178,0.6)'; ctx.lineWidth = 2;
@@ -548,11 +548,11 @@
     candle(t, W / 2, H - 260 + (1 - eout(seg(lt, 0, 2))) * 60);
     const L = C.family.lines;
     L.forEach((line, i) => {
-      const a = 1 + i * 2.4;
+      const a = 1 + i * 3;
       revealText(line, W / 2, 260 + i * 105, SERIF(i === L.length - 1 ? 900 : 300, i === L.length - 1 ? 82 : 66), seg(lt, a, a + 2),
         i === L.length - 1 ? { gold: true, glow: 30, shimmer: lt * 0.1 } : { color: '#f8eedc', glow: 14 });
     });
-    revealText(C.family.from, W / 2, 260 + L.length * 105 + 10, SANS(300, 34), seg(lt, 1 + L.length * 2.4, 2.5 + L.length * 2.4), { color: '#f0c878', spacing: 3 });
+    revealText(C.family.from, W / 2, 260 + L.length * 105 + 10, SANS(300, 34), seg(lt, 1 + L.length * 3, 2.5 + L.length * 3), { color: '#f0c878', spacing: 3 });
   }
 
   // ---------- סצנה 7: הסיום ----------

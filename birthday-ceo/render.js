@@ -28,9 +28,18 @@ const DIR = __dirname;
   const tl = path.join(DIR, 'timeline.json'), music = path.join(DIR, 'music.wav');
   fs.writeFileSync(tl, JSON.stringify(TL, null, 1));
   execFileSync('python3', [path.join(DIR, 'make-music.py'), tl, music], { stdio: 'inherit' });
+  // קריינות (אם יש): מערבבים מעל המוזיקה
+  const nar = await page.evaluate(() => window.CONFIG.narration || []);
+  let audio = music;
+  if (nar.length && !args.includes('--no-voice')) {
+    const nj = path.join(DIR, 'narration.json'), st = path.join(DIR, 'soundtrack.wav');
+    fs.writeFileSync(nj, JSON.stringify(nar));
+    execFileSync('python3', [path.join(DIR, 'make-voice.py'), tl, nj, music, st], { stdio: 'inherit' });
+    audio = st;
+  }
 
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',
-    '-ss', String(from), '-t', String(to - from), '-i', music,
+    '-ss', String(from), '-t', String(to - from), '-i', audio,
     '-c:v', 'libx264', '-preset', preview ? 'veryfast' : 'slow', '-crf', preview ? '23' : '17', '-pix_fmt', 'yuv420p',
     '-c:a', 'aac', '-b:a', '256k', '-shortest', '-movflags', '+faststart', OUT], { stdio: ['pipe', 'inherit', 'inherit'] });
   const frames = Math.round((to - from) * FPS);
