@@ -343,15 +343,15 @@
       const yx = W / 2 + (i % 2 ? -1 : 1) * (420 - u * 160);
       if (P.year) ctx.strokeText(P.year, yx, H / 2 - 30);
       // פולארויד
-      const fw = 760, fh = 560, rot = (i % 2 ? -1 : 1) * (2.5 - u * 1.5) * DEG;
+      const portrait = p.ok && p.width < p.height, fw = portrait ? 510 : 760, fh = portrait ? 680 : 560, fy = P.fy || 0, rot = (i % 2 ? -1 : 1) * (2.5 - u * 1.5) * DEG;
       const ent = back(seg(la, -0.5, 0.6));
-      ctx.translate(W / 2 + (i % 2 ? 1 : -1) * 150, H / 2 - 10 + (1 - ent) * 80); ctx.rotate(rot);
+      ctx.translate(W / 2 + (i % 2 ? 1 : -1) * 150, H / 2 - (portrait ? 50 : 10) + (1 - ent) * 80); ctx.rotate(rot);
       ctx.scale(0.92 + ent * 0.08, 0.92 + ent * 0.08);
       ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 50; ctx.shadowOffsetY = 20;
       ctx.fillStyle = '#f7f3ea'; ctx.fillRect(-fw / 2 - 26, -fh / 2 - 26, fw + 52, fh + 140);
       ctx.shadowColor = 'transparent';
       ctx.save(); ctx.beginPath(); ctx.rect(-fw / 2, -fh / 2, fw, fh); ctx.clip();
-      if (p.ok) drawCover(p, -fw / 2, -fh / 2, fw, fh, 1 + u * 0.14, (i % 2 ? 0.3 : -0.3) * u, -0.2 * u);
+      if (p.ok) drawCover(p, -fw / 2, -fh / 2, fw, fh, 1 + u * 0.14, (i % 2 ? 0.3 : -0.3) * u, clamp(fy - 0.15 * u, -1, 1));
       else placeholder(i, -fw / 2, -fh / 2, fw, fh);
       // הבהוב חם על התמונה
       const sh = ctx.createLinearGradient(-fw, 0, fw, 0); const sp = lerp(-0.2, 1.2, u);
